@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { TEAM_MEMBERS, LOGO_MAP } from '@/lib/mockData';
 import { parseActionItems, groupActionsByOwner, formatForSlack } from '@/lib/actionParser';
+import { nextWednesday, startOf, weekLabel, renameKey } from '@/lib/weeks';
 
 // ── Helpers ─────────────────────────────────────────────────────────
 // The app is a long-lived SPA behind a 30-day session cookie (scop_auth).
@@ -26,22 +27,9 @@ async function authedFetch(input, init) {
   return res;
 }
 
-function getNextWednesday(lastDateStr) {
-  // Parse "M/D" date string relative to current year
-  const now = new Date();
-  const year = now.getFullYear();
-  const parts = lastDateStr.split('/');
-  const month = parseInt(parts[0], 10) - 1;
-  const day = parseInt(parts[1], 10);
-  const last = new Date(year, month, day);
-
-  const d = new Date(last);
-  d.setDate(d.getDate() + 7); // next week
-  // Adjust to Wednesday (3)
-  while (d.getDay() !== 3) {
-    d.setDate(d.getDate() + 1);
-  }
-  return `${d.getMonth() + 1}/${d.getDate()}`;
+// Weeks are keyed "M/D/YYYY" (see lib/weeks.js); the tabs show "M/D".
+function getNextWednesday(lastKey) {
+  return nextWednesday(lastKey);
 }
 
 function addDate(list, date) {
@@ -438,10 +426,9 @@ export default function MeetingPage() {
       const lastDate = dates[dates.length - 1];
       const nextWed = getNextWednesday(lastDate);
       const now = new Date();
-      const parts = nextWed.split('/');
-      const nextWedDate = new Date(now.getFullYear(), parseInt(parts[0], 10) - 1, parseInt(parts[1], 10));
+      const nextWedDate = startOf(nextWed);
       // If today is on or after that Wednesday and it doesn't exist yet
-      if (now >= nextWedDate && !dates.includes(nextWed)) {
+      if (nextWedDate && now >= nextWedDate && !dates.includes(nextWed)) {
         dates = [...dates, nextWed];
         notes = { ...notes, [nextWed]: {} };
         generalNotes = { ...generalNotes, [nextWed]: '' };
@@ -624,19 +611,22 @@ export default function MeetingPage() {
     const lastDate = dates[dates.length - 1];
     const newDate = getNextWednesday(lastDate);
     dispatch({ type: 'NEW_WEEK', date: newDate });
-    addToast(`New week created: ${newDate}`);
+    addToast(`New week created: ${weekLabel(newDate, newDate)}`);
   }
 
   // ── Rename date handler ───────────────────────────────
   function handleRenameDate(from, to) {
     setEditingDate(null);
-    if (!to || to === from) return;
-    if (!/^\d{1,2}\/\d{1,2}$/.test(to)) {
+    if (!to) return;
+    const typed = to;
+    to = renameKey(typed, from);
+    if (!to) {
       addToast('Use M/D format, e.g. 10/8', 'error');
       return;
     }
+    if (to === from) return;
     if (dates.includes(to)) {
-      addToast(`${to} already exists`, 'error');
+      addToast(`${typed} already exists`, 'error');
       return;
     }
     dispatch({ type: 'RENAME_DATE', from, to });
@@ -824,7 +814,7 @@ export default function MeetingPage() {
                 key={date}
                 type="text"
                 className="inline-edit"
-                defaultValue={date}
+                defaultValue={weekLabel(date, dates[dates.length - 1])}
                 autoFocus
                 onFocus={(e) => e.target.select()}
                 onBlur={(e) => handleRenameDate(date, e.target.value.trim())}
@@ -845,7 +835,7 @@ export default function MeetingPage() {
                   ...(date === activeDate ? styles.dateTabActive : {}),
                 }}
               >
-                {date}
+                {weekLabel(date, dates[dates.length - 1])}
               </button>
             )
           ))}
@@ -866,7 +856,7 @@ export default function MeetingPage() {
           style={styles.generalNotesToggle}
         >
           {generalNotesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          <span className="section-label">General Notes · {activeDate}</span>
+          <span className="section-label">General Notes · {weekLabel(activeDate, dates[dates.length - 1])}</span>
         </button>
         {generalNotesOpen && (
           <textarea
@@ -1056,7 +1046,7 @@ export default function MeetingPage() {
               {/* This week's notes */}
               <div style={{ marginTop: '24px' }}>
                 <label className="section-label" style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
-                  <Clock size={12} /> This Week · {activeDate}
+                  <Clock size={12} /> This Week · {weekLabel(activeDate, dates[dates.length - 1])}
                 </label>
                 <textarea
                   ref={noteRef}
@@ -1071,7 +1061,7 @@ export default function MeetingPage() {
               {prevDate && (prevNotes[selectedCo.name] || state.dirtyDates.includes(prevDate)) && (
                 <div style={{ marginTop: '20px' }}>
                   <label className="section-label" style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
-                    Previous Week · {prevDate}
+                    Previous Week · {weekLabel(prevDate, dates[dates.length - 1])}
                   </label>
                   <textarea
                     value={prevNotes[selectedCo.name] || ''}
@@ -1099,7 +1089,7 @@ export default function MeetingPage() {
                       if (date === activeDate) return null;
                       return (
                         <div key={date} style={styles.historyItem}>
-                          <span className="section-label" style={{ fontSize: '10px' }}>{date}</span>
+                          <span className="section-label" style={{ fontSize: '10px' }}>{weekLabel(date, dates[dates.length - 1])}</span>
                           <textarea
                             value={note || ''}
                             onChange={(e) => dispatch({ type: 'UPDATE_NOTE', date, company: selectedCo.name, text: e.target.value })}
